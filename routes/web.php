@@ -1,13 +1,14 @@
 <?php
 
 use App\Http\Controllers\AuthWebController;
+use App\Http\Controllers\BahanBakuController;
 use App\Http\Controllers\CabangController;
 use App\Http\Controllers\CupStockController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\RekonsiliasiController;
 use App\Http\Controllers\JenisCupController;
 use App\Http\Controllers\KategoriController;
 use App\Http\Controllers\MenuController;
+use App\Http\Controllers\RekonsiliasiController;
 use App\Http\Controllers\StokController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -89,6 +90,18 @@ Route::middleware('auth')->group(function () {
     Route::resource('user', UserController::class);
 
     // Manajemen stok terpusat
+    Route::get('/bahan-baku', [BahanBakuController::class, 'index'])->name('bahan-baku.index');
+    Route::post('/bahan-baku', [BahanBakuController::class, 'store'])->name('bahan-baku.store');
+    Route::post('/bahan-baku/{bahan}/restock-gudang', [BahanBakuController::class, 'restockGudang'])
+        ->whereNumber('bahan')
+        ->name('bahan-baku.restock-gudang');
+    Route::put('/bahan-baku/{bahan}', [BahanBakuController::class, 'update'])
+        ->whereNumber('bahan')
+        ->name('bahan-baku.update');
+    Route::delete('/bahan-baku/{bahan}', [BahanBakuController::class, 'destroy'])
+        ->whereNumber('bahan')
+        ->name('bahan-baku.destroy');
+
     Route::get('/stok-cup', [CupStockController::class, 'index'])->name('stok-cup.index');
     Route::post('/stok-cup/restock', [CupStockController::class, 'restock'])->name('stok-cup.restock');
 

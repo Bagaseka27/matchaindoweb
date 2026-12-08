@@ -29,6 +29,12 @@
                 <span>🏠</span> Dashboard
             </a>
 
+            <!-- Kelola Cabang -->
+            <a href="{{ route('cabang.index') }}"
+               class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs('cabang.*') ? 'bg-white text-[#2F593E] font-semibold shadow-sm' : 'text-white hover:bg-green-700' }}">
+                <span>🏪</span> Kelola Cabang
+            </a>
+
             <!-- Pengguna -->
             <a href="{{ route('user.index') }}"
                class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs('user.*') ? 'bg-white text-[#2F593E] font-semibold shadow-sm' : 'text-white hover:bg-green-700' }}">
@@ -48,7 +54,7 @@
             </a>
 
             <!-- KELOLA DATA MASTER (Dropdown) -->
-            <details class="relative group" {{ request()->routeIs('menus.*') || request()->routeIs('kategori.*') || request()->routeIs('jenis-cup.*') ? 'open' : '' }}>
+            <details class="relative group" {{ request()->routeIs('menus.*') || request()->routeIs('kategori.*') || request()->routeIs('jenis-cup.*') || request()->routeIs('bahan-baku.*') ? 'open' : '' }}>
                 <summary class="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg cursor-pointer list-none hover:bg-green-700 transition">
                     <span class="flex items-center gap-3">
                         <span>📦</span> Kelola Data Master
@@ -73,6 +79,11 @@
                        class="block px-3 py-2 rounded-lg text-sm transition {{ request()->routeIs('jenis-cup.*') ? 'bg-white text-[#2F593E] font-semibold' : 'text-white hover:bg-green-700' }}">
                         🥤 Kelola Jenis Cup
                     </a>
+
+                    <a href="{{ route('bahan-baku.index') }}"
+                       class="block px-3 py-2 rounded-lg text-sm transition {{ request()->routeIs('bahan-baku.*') ? 'bg-white text-[#2F593E] font-semibold' : 'text-white hover:bg-green-700' }}">
+                        🧂 Kelola Master Bahan
+                    </a>
                 </div>
             </details>
 
@@ -86,12 +97,6 @@
             <a href="{{ route('stok-cup.index') }}"
                class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs('stok-cup.*') ? 'bg-white text-[#2F593E] font-semibold shadow-sm' : 'text-white hover:bg-green-700' }}">
                 <span>🥤</span> Stok Cup & Mutasi
-            </a>
-
-            <!-- Kelola Cabang -->
-            <a href="{{ route('cabang.index') }}"
-               class="flex items-center gap-3 px-4 py-2.5 rounded-lg transition {{ request()->routeIs('cabang.*') ? 'bg-white text-[#2F593E] font-semibold shadow-sm' : 'text-white hover:bg-green-700' }}">
-                <span>🏪</span> Kelola Cabang
             </a>
 
             <!-- Kelola Shift -->
@@ -132,6 +137,24 @@
         </header>
 
         <div class="flex-1 overflow-y-auto p-6">
+            @if(isset($stokCabangKritis) && $stokCabangKritis->isNotEmpty())
+                <div role="alert" class="mb-6 rounded-xl border border-red-300 bg-red-50 px-5 py-4 text-red-800 shadow-sm">
+                    <div class="font-bold">Stok bahan cabang perlu diperiksa ({{ $stokCabangKritis->count() }} item)</div>
+                    <ul class="mt-2 list-inside list-disc text-sm">
+                        @foreach($stokCabangKritis->take(5) as $stokKritis)
+                            <li>
+                                <a class="font-semibold underline" href="{{ route('stok.index', ['cabang' => $stokKritis->id_cabang]) }}">
+                                    {{ $stokKritis->nama_bahan }} — {{ $stokKritis->nama_cabang }}
+                                </a>
+                                ({{ \App\Models\StokBahan::formatAngka($stokKritis->jumlah_stok) }}/{{ \App\Models\StokBahan::formatAngka($stokKritis->stok_minimum) }} {{ $stokKritis->satuan }})
+                            </li>
+                        @endforeach
+                    </ul>
+                    @if($stokCabangKritis->count() > 5)
+                        <p class="mt-1 text-sm">dan {{ $stokCabangKritis->count() - 5 }} item lainnya.</p>
+                    @endif
+                </div>
+            @endif
             @yield('content')
         </div>
     </main>

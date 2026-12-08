@@ -39,6 +39,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Stok
     Route::get('/stok', [StokController::class, 'index']);
+    Route::put('/stok/{bahan}', [StokController::class, 'update'])->whereNumber('bahan');
     Route::get('/stok/cup', [StokController::class, 'cup']);
 
     // POS

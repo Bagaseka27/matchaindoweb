@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Edit Bahan')
+@section('title', 'Edit Stok Cabang')
 
 @section('content')
 @php
@@ -22,21 +22,13 @@
         </div>
 
         <div>
-            <label for="nama_bahan" class="mb-1.5 block text-sm font-semibold text-slate-700">Nama Bahan</label>
-            <input id="nama_bahan" type="text" name="nama_bahan" value="{{ old('nama_bahan', $stok->bahan->nama_bahan) }}" maxlength="100"
-                   class="{{ $input }} {{ $errors->has('nama_bahan') ? $bad : $ok }}">
-            @error('nama_bahan') <p class="mt-1 text-xs text-red-500">{{ $message }}</p> @enderror
-        </div>
-
-        <div>
-            <label for="satuan" class="mb-1.5 block text-sm font-semibold text-slate-700">Satuan</label>
-            <select id="satuan" name="satuan" class="{{ $input }} {{ $errors->has('satuan') ? $bad : $ok }}">
-                @foreach ($daftarSatuan as $satuan)
-                    <option value="{{ $satuan }}" @selected(old('satuan', $stok->bahan->satuan) === $satuan)>{{ $satuan }}</option>
-                @endforeach
-            </select>
-            @error('satuan') <p class="mt-1 text-xs text-red-500">{{ $message }}</p> @enderror
-            <p class="mt-1 text-xs text-slate-400">Perubahan nama dan satuan berlaku untuk bahan ini di semua cabang.</p>
+            <label class="mb-1.5 block text-sm font-semibold text-slate-700">Nama Bahan / Satuan</label>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-600">
+                {{ $stok->bahan->nama_bahan }} ({{ $stok->bahan->satuan }})
+            </div>
+            <p class="mt-1 text-xs text-slate-400">
+                Ubah nama atau satuan melalui <a href="{{ route('bahan-baku.index') }}" class="font-semibold underline">Kelola Master Barang</a>.
+            </p>
         </div>
 
         <div class="grid gap-5 sm:grid-cols-2">

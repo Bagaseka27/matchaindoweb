@@ -8,12 +8,10 @@ use App\Models\StokBahan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class StokController extends Controller
 {
-    private const SATUAN = ['pcs', 'gram', 'kg', 'ml', 'liter'];
-
     public function index(Request $request)
     {
         $daftarCabang = Cabang::orderBy('nama_cabang')->get();
@@ -23,8 +21,8 @@ class StokController extends Controller
             ?? $daftarCabang->firstWhere('is_aktif', true)
             ?? $daftarCabang->first();
 
-        $keyword      = trim((string) $request->query('q', ''));
-        $inventaris   = collect();
+        $keyword = trim((string) $request->query('q', ''));
+        $inventaris = collect();
         $jumlahKritis = 0;
 
         if ($cabangAktif) {
@@ -48,73 +46,118 @@ class StokController extends Controller
 
     public function create(Request $request)
     {
-        $daftarCabang   = Cabang::orderBy('nama_cabang')->get();
+        $daftarCabang = Cabang::orderBy('nama_cabang')->get();
         $cabangTerpilih = (int) $request->query('cabang')
             ?: $daftarCabang->firstWhere('is_aktif', true)?->id_cabang;
+        $idCabangStok = $cabangTerpilih ?? 0;
 
         return view('stok.create', [
-            'daftarCabang'   => $daftarCabang,
+            'daftarCabang' => $daftarCabang,
             'cabangTerpilih' => $cabangTerpilih,
-            'daftarSatuan'   => self::SATUAN,
+            'daftarBahan' => BahanBaku::query()
+                ->leftJoin('stok_gudang', 'stok_gudang.id_bahan', '=', 'bahan_baku.id_bahan')
+                ->leftJoin('stok_bahan', function ($join) use ($idCabangStok) {
+                    $join->on('stok_bahan.id_bahan', '=', 'bahan_baku.id_bahan')
+                        ->where('stok_bahan.id_cabang', '=', $idCabangStok);
+                })
+                ->select(
+                    'bahan_baku.*',
+                    DB::raw('COALESCE(stok_gudang.jumlah_stok, 0) as jumlah_stok_gudang'),
+                    DB::raw('COALESCE(stok_bahan.jumlah_stok, 0) as jumlah_stok_cabang')
+                )
+                ->orderBy('bahan_baku.nama_bahan')
+                ->get(),
         ]);
     }
 
     public function store(Request $request)
     {
         $data = $request->validate([
-            'id_cabang'    => ['required', Rule::exists('cabang', 'id_cabang')],
-            'nama_bahan'   => ['required', 'string', 'max:100'],
-            'satuan'       => ['required', 'string', 'max:20'],
-            'jumlah_stok'  => ['required', 'numeric', 'min:0', 'max:9999999999'],
-            'stok_minimum' => ['required', 'numeric', 'min:0', 'max:9999999999'],
+            'id_cabang' => ['required', 'exists:cabang,id_cabang'],
+            'id_bahan' => ['required', 'exists:bahan_baku,id_bahan'],
+            'jumlah_stok' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999999999'],
+            'stok_minimum' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999'],
         ], [], [
-            'id_cabang'    => 'cabang',
-            'nama_bahan'   => 'nama bahan',
-            'jumlah_stok'  => 'sisa stok',
+            'id_cabang' => 'cabang',
+            'id_bahan' => 'bahan',
+            'jumlah_stok' => 'sisa stok',
             'stok_minimum' => 'batas minimal',
         ]);
 
-        $nama = trim($data['nama_bahan']);
+        return DB::transaction(function () use ($data) {
+            $bahan = BahanBaku::where('id_bahan', $data['id_bahan'])
+                ->lockForUpdate()
+                ->firstOrFail();
+            $stokCabang = StokBahan::where('id_cabang', $data['id_cabang'])
+                ->where('id_bahan', $data['id_bahan'])
+                ->lockForUpdate()
+                ->first();
 
-        return DB::transaction(function () use ($data, $nama) {
-            // Bahan sudah terdaftar (mis. dari cabang lain) -> pakai ulang data master-nya
-            $bahan = BahanBaku::where('nama_bahan', $nama)->first();
-
-            if ($bahan) {
-                if (strcasecmp($bahan->satuan, $data['satuan']) !== 0) {
-                    return back()->withInput()->withErrors([
-                        'satuan' => "Bahan \"{$bahan->nama_bahan}\" sudah terdaftar dengan satuan {$bahan->satuan}.",
-                    ]);
-                }
-
-                $sudahAda = StokBahan::where('id_cabang', $data['id_cabang'])
-                    ->where('id_bahan', $bahan->id_bahan)
-                    ->exists();
-
-                if ($sudahAda) {
-                    return back()->withInput()->withErrors([
-                        'nama_bahan' => 'Bahan ini sudah ada di cabang tersebut. Gunakan menu edit untuk mengubah stoknya.',
-                    ]);
-                }
-            } else {
-                $bahan = BahanBaku::create(['nama_bahan' => $nama, 'satuan' => $data['satuan']]);
-            }
-
-            StokBahan::create([
-                'id_cabang'       => $data['id_cabang'],
-                'id_bahan'        => $bahan->id_bahan,
-                'jumlah_stok'     => $data['jumlah_stok'],
-                'stok_minimum'    => $data['stok_minimum'],
-                'diperbarui_pada' => now(),
+            $waktu = now();
+            DB::table('stok_gudang')->insertOrIgnore([
+                'id_bahan' => $bahan->id_bahan,
+                'jumlah_stok' => 0,
+                'diperbarui_pada' => $waktu,
+                'created_at' => $waktu,
+                'updated_at' => $waktu,
             ]);
-
-            if ((float) $data['jumlah_stok'] > 0) {
-                $this->catatRiwayat((int) $data['id_cabang'], $bahan->id_bahan, 'masuk', (float) $data['jumlah_stok']);
+            $stokGudang = DB::table('stok_gudang')
+                ->where('id_bahan', $bahan->id_bahan)
+                ->lockForUpdate()
+                ->first();
+            if (! $stokGudang) {
+                throw new \RuntimeException('Data stok gudang tidak ditemukan untuk bahan yang dipilih.');
             }
+            $jumlahDiambil = (float) $data['jumlah_stok'];
+            $jumlahGudang = (float) $stokGudang->jumlah_stok;
+
+            if ($jumlahDiambil > $jumlahGudang) {
+                throw ValidationException::withMessages([
+                    'jumlah_stok' => 'Stok gudang tidak cukup. Tersedia '.
+                        number_format($jumlahGudang, 2, ',', '.').' '.$bahan->satuan.'.',
+                ]);
+            }
+
+            DB::table('stok_gudang')
+                ->where('id_bahan', $bahan->id_bahan)
+                ->decrement('jumlah_stok', $data['jumlah_stok'], [
+                    'diperbarui_pada' => $waktu,
+                    'updated_at' => $waktu,
+                ]);
+
+            if ($stokCabang) {
+                DB::table('stok_bahan')
+                    ->where('id_cabang', $data['id_cabang'])
+                    ->where('id_bahan', $bahan->id_bahan)
+                    ->increment('jumlah_stok', $data['jumlah_stok'], [
+                        'diperbarui_pada' => $waktu,
+                        'updated_at' => $waktu,
+                    ]);
+            } else {
+                StokBahan::create([
+                    'id_cabang' => $data['id_cabang'],
+                    'id_bahan' => $bahan->id_bahan,
+                    'jumlah_stok' => $data['jumlah_stok'],
+                    'stok_minimum' => $data['stok_minimum'] ?? 0,
+                    'diperbarui_pada' => $waktu,
+                ]);
+            }
+
+            DB::table('mutasi_gudang')->insert([
+                'id_bahan' => $bahan->id_bahan,
+                'id_cabang' => $data['id_cabang'],
+                'id_user' => Auth::id(),
+                'jenis' => 'distribusi',
+                'jumlah' => $data['jumlah_stok'],
+                'waktu' => $waktu,
+                'created_at' => $waktu,
+                'updated_at' => $waktu,
+            ]);
+            $this->catatRiwayat((int) $data['id_cabang'], $bahan->id_bahan, 'masuk', (float) $data['jumlah_stok']);
 
             return redirect()
                 ->route('stok.index', ['cabang' => $data['id_cabang']])
-                ->with('success', "Bahan \"{$bahan->nama_bahan}\" berhasil ditambahkan.");
+                ->with('success', "Distribusi {$bahan->nama_bahan} ke cabang berhasil dicatat.");
         });
     }
 
@@ -126,21 +169,17 @@ class StokController extends Controller
             ->firstOrFail();
 
         return view('stok.edit', [
-            'stok'         => $stok,
-            'daftarSatuan' => array_values(array_unique(array_merge(self::SATUAN, [$stok->bahan->satuan]))),
+            'stok' => $stok,
         ]);
     }
 
     public function update(Request $request, int $cabang, int $bahan)
     {
         $data = $request->validate([
-            'nama_bahan'   => ['required', 'string', 'max:100', Rule::unique('bahan_baku', 'nama_bahan')->ignore($bahan, 'id_bahan')],
-            'satuan'       => ['required', 'string', 'max:20'],
-            'jumlah_stok'  => ['required', 'numeric', 'min:0', 'max:9999999999'],
+            'jumlah_stok' => ['required', 'numeric', 'min:0', 'max:9999999999'],
             'stok_minimum' => ['required', 'numeric', 'min:0', 'max:9999999999'],
         ], [], [
-            'nama_bahan'   => 'nama bahan',
-            'jumlah_stok'  => 'sisa stok',
+            'jumlah_stok' => 'sisa stok',
             'stok_minimum' => 'batas minimal',
         ]);
 
@@ -151,18 +190,13 @@ class StokController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            BahanBaku::findOrFail($bahan)->update([
-                'nama_bahan' => trim($data['nama_bahan']),
-                'satuan'     => $data['satuan'],
-            ]);
-
             $selisih = round((float) $data['jumlah_stok'] - (float) $stok->jumlah_stok, 2);
 
             StokBahan::where('id_cabang', $cabang)
                 ->where('id_bahan', $bahan)
                 ->update([
-                    'jumlah_stok'     => $data['jumlah_stok'],
-                    'stok_minimum'    => $data['stok_minimum'],
+                    'jumlah_stok' => $data['jumlah_stok'],
+                    'stok_minimum' => $data['stok_minimum'],
                     'diperbarui_pada' => now(),
                 ]);
 
@@ -189,15 +223,15 @@ class StokController extends Controller
     private function catatRiwayat(int $idCabang, int $idBahan, string $jenis, float $jumlah): void
     {
         DB::table('riwayat_stok')->insert([
-            'id_cabang'    => $idCabang,
-            'id_bahan'     => $idBahan,
-            'id_user'      => Auth::id(),
+            'id_cabang' => $idCabang,
+            'id_bahan' => $idBahan,
+            'id_user' => Auth::id(),
             'id_transaksi' => null,
-            'jenis'        => $jenis,
-            'jumlah'       => $jumlah,
-            'waktu'        => now(),
-            'created_at'   => now(),
-            'updated_at'   => now(),
+            'jenis' => $jenis,
+            'jumlah' => $jumlah,
+            'waktu' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
     }
 }

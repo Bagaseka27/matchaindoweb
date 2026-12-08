@@ -9,10 +9,14 @@
             <h2 class="text-2xl font-bold text-gray-800">Manajemen Stok Terpusat</h2>
             <p class="text-gray-500 text-sm mt-1">Pantau stok kritis, sisa bahan baku bubuk, susu, sirup, dan stok cup di setiap cabang</p>
         </div>
-        @if($cabangAktif)
-            <a href="{{ route('stok.create', ['cabang' => $cabangAktif->id_cabang]) }}"
-               class="bg-[#2F593E] text-white px-5 py-2 rounded-lg hover:bg-green-800 transition">+ Tambah Bahan Baru</a>
-        @endif
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ route('bahan-baku.index') }}"
+               class="rounded-lg border border-[#2F593E] px-4 py-2 text-sm font-semibold text-[#2F593E] hover:bg-green-50">Kelola Master Barang</a>
+            @if($cabangAktif)
+                <a href="{{ route('stok.create', ['cabang' => $cabangAktif->id_cabang]) }}"
+                   class="bg-[#2F593E] text-white px-5 py-2 rounded-lg hover:bg-green-800 transition">+ Tambah Stok Cabang</a>
+            @endif
+        </div>
     </div>
 
     @if(session('success'))

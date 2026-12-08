@@ -7,6 +7,7 @@ use App\Models\JenisCup;
 use App\Models\StokBahan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StokController extends Controller
 {
@@ -30,12 +31,70 @@ class StokController extends Controller
                 'id_bahan' => $s->id_bahan,
                 'nama_bahan' => $s->bahan->nama_bahan,
                 'satuan' => $s->bahan->satuan,
-                'jumlah_stok' => (int) $s->jumlah_stok,
-                'stok_minimum' => (int) $s->stok_minimum,
+                'jumlah_stok' => (float) $s->jumlah_stok,
+                'stok_minimum' => (float) $s->stok_minimum,
                 'status' => $s->status, // kritis | hampir_habis | aman
             ]);
 
         return response()->json(['data' => $data]);
+    }
+
+    public function update(Request $request, int $bahan)
+    {
+        $data = $request->validate([
+            'jumlah_stok' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999'],
+        ]);
+        $idCabang = $this->cabangId($request);
+
+        if (! $idCabang) {
+            throw ValidationException::withMessages([
+                'id_cabang' => 'Cabang belum dipilih.',
+            ]);
+        }
+
+        $stok = DB::transaction(function () use ($data, $idCabang, $bahan, $request) {
+            $stok = StokBahan::query()
+                ->where('id_cabang', $idCabang)
+                ->where('id_bahan', $bahan)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $waktu = now();
+            $selisih = round((float) $data['jumlah_stok'] - (float) $stok->jumlah_stok, 2);
+
+            DB::table('stok_bahan')
+                ->where('id_cabang', $idCabang)
+                ->where('id_bahan', $bahan)
+                ->update([
+                    'jumlah_stok' => $data['jumlah_stok'],
+                    'diperbarui_pada' => $waktu,
+                    'updated_at' => $waktu,
+                ]);
+
+            if (abs($selisih) > 0.0001) {
+                DB::table('riwayat_stok')->insert([
+                    'id_cabang' => $idCabang,
+                    'id_bahan' => $bahan,
+                    'id_user' => $request->user()->id_user,
+                    'id_transaksi' => null,
+                    'jenis' => 'koreksi',
+                    'jumlah' => $selisih,
+                    'waktu' => $waktu,
+                    'created_at' => $waktu,
+                    'updated_at' => $waktu,
+                ]);
+            }
+
+            return $stok->bahan()->firstOrFail();
+        });
+
+        return response()->json([
+            'message' => 'Laporan stok berhasil dikirim ke pemilik.',
+            'data' => [
+                'id_bahan' => $bahan,
+                'nama_bahan' => $stok->nama_bahan,
+                'jumlah_stok' => (float) $data['jumlah_stok'],
+            ],
+        ]);
     }
 
     public function cup(Request $request)
