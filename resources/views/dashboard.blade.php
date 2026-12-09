@@ -264,8 +264,36 @@
 
     <!-- Stok Kritis Bahan Baku & Cup -->
     <div class="bg-white p-6 rounded-lg shadow-sm">
-        <h3 class="text-lg font-semibold text-gray-800 mb-4">Stok Kritis Bahan Baku & Cup</h3>
-        <p class="text-sm text-gray-500">Belum ada data stok bahan baku yang menipis di sistem.</p>
+        <div class="flex items-center justify-between gap-2 mb-4">
+            <h3 class="text-lg font-semibold text-gray-800">Stok Kritis Bahan Baku &amp; Cup</h3>
+            <span id="badgeStokKritis"
+                class="bg-red-50 text-red-600 text-xs font-bold px-2.5 py-1 rounded {{ $stokKritis->isEmpty() ? 'hidden' : '' }}">
+                {{ $stokKritis->count() }} item
+            </span>
+        </div>
+        <div id="listStokKritis">
+            @if($stokKritis->isNotEmpty())
+                <ul class="divide-y divide-gray-100 max-h-72 overflow-y-auto pr-1">
+                    @foreach($stokKritis as $item)
+                    <li class="py-2.5 flex justify-between items-center gap-3 text-sm">
+                        <div class="min-w-0">
+                            <a href="{{ $item->url }}" class="font-medium text-gray-700 hover:text-[#2F593E] hover:underline block truncate">
+                                {{ $item->nama_item }}
+                            </a>
+                            <span class="text-xs text-gray-500 block truncate">
+                                {{ $item->jenis === 'cup' ? 'Cup' : 'Bahan Baku' }} &mdash; {{ $item->nama_cabang }}
+                            </span>
+                        </div>
+                        <span class="bg-red-50 text-red-600 font-semibold px-2.5 py-1 rounded text-xs whitespace-nowrap">
+                            {{ $item->jumlah_fmt }}/{{ $item->minimum_fmt }} {{ $item->satuan }}
+                        </span>
+                    </li>
+                    @endforeach
+                </ul>
+            @else
+                <p class="text-sm text-gray-500">Semua stok bahan baku &amp; cup dalam kondisi aman.</p>
+            @endif
+        </div>
     </div>
 </div>
 
@@ -282,6 +310,12 @@
     let namaSepiArr     = initGrafikMenu.namaSepi;
 
     const formatRp = (val) => 'Rp ' + Number(val || 0).toLocaleString('id-ID');
+    const escapeHtml = (str) => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 
     // 1. Chart Pendapatan
     const ctxPendapatan = document.getElementById('grafikPenjualanCanvas').getContext('2d');
@@ -518,6 +552,35 @@
                     `).join('') + `</ul>`;
             } else {
                 document.getElementById('listMenuSepi').innerHTML = `<p class="text-sm text-gray-500">Belum ada data menu.</p>`;
+            }
+
+            // Update Stok Kritis Bahan Baku & Cup
+            const badgeStokKritis = document.getElementById('badgeStokKritis');
+            const listStokKritis = document.getElementById('listStokKritis');
+            const stokKritisArr = Array.isArray(res.stokKritis) ? res.stokKritis : [];
+
+            if (stokKritisArr.length > 0) {
+                badgeStokKritis.textContent = `${stokKritisArr.length} item`;
+                badgeStokKritis.classList.remove('hidden');
+                listStokKritis.innerHTML = `<ul class="divide-y divide-gray-100 max-h-72 overflow-y-auto pr-1">` +
+                    stokKritisArr.map(item => `
+                        <li class="py-2.5 flex justify-between items-center gap-3 text-sm">
+                            <div class="min-w-0">
+                                <a href="${escapeHtml(item.url)}" class="font-medium text-gray-700 hover:text-[#2F593E] hover:underline block truncate">
+                                    ${escapeHtml(item.nama_item)}
+                                </a>
+                                <span class="text-xs text-gray-500 block truncate">
+                                    ${item.jenis === 'cup' ? 'Cup' : 'Bahan Baku'} &mdash; ${escapeHtml(item.nama_cabang)}
+                                </span>
+                            </div>
+                            <span class="bg-red-50 text-red-600 font-semibold px-2.5 py-1 rounded text-xs whitespace-nowrap">
+                                ${escapeHtml(item.jumlah_fmt)}/${escapeHtml(item.minimum_fmt)} ${escapeHtml(item.satuan)}
+                            </span>
+                        </li>
+                    `).join('') + `</ul>`;
+            } else {
+                badgeStokKritis.classList.add('hidden');
+                listStokKritis.innerHTML = `<p class="text-sm text-gray-500">Semua stok bahan baku &amp; cup dalam kondisi aman.</p>`;
             }
         });
     }

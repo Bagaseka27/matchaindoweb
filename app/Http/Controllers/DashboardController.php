@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\StokBahan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -148,6 +149,9 @@ class DashboardController extends Controller
             $grafikMenu2Line['namaSepi'][]     = isset($menuSepi[$i]) ? $menuSepi[$i]->nama_menu : '-';
         }
 
+        // 7. Stok Kritis Bahan Baku & Cup (sisa stok <= batas minimal)
+        $stokKritis = $this->getStokKritis($idCabang);
+
         // Daftar cabang untuk dropdown filter
         $cabangs = DB::table('cabang')->where('is_aktif', true)->orderBy('nama_cabang')->get();
 
@@ -167,6 +171,7 @@ class DashboardController extends Controller
             'menuTerlaris',
             'menuSepi',
             'grafikMenu2Line',
+            'stokKritis',
             'cabangs',
             'idCabang'
         );
@@ -323,5 +328,68 @@ class DashboardController extends Controller
             'labels' => $labels,
             'data'   => $data,
         ];
+    }
+
+    private function getStokKritis($idCabang)
+    {
+        $bahanKritis = DB::table('stok_bahan')
+            ->join('bahan_baku', 'bahan_baku.id_bahan', '=', 'stok_bahan.id_bahan')
+            ->join('cabang', 'cabang.id_cabang', '=', 'stok_bahan.id_cabang')
+            ->whereColumn('stok_bahan.jumlah_stok', '<=', 'stok_bahan.stok_minimum')
+            ->when($idCabang, fn ($q) => $q->where('stok_bahan.id_cabang', $idCabang))
+            ->orderBy('cabang.nama_cabang')
+            ->orderBy('bahan_baku.nama_bahan')
+            ->get([
+                'stok_bahan.id_cabang',
+                'cabang.nama_cabang',
+                'bahan_baku.nama_bahan',
+                'bahan_baku.satuan',
+                'stok_bahan.jumlah_stok',
+                'stok_bahan.stok_minimum',
+            ])
+            ->map(fn ($item) => (object) [
+                'jenis'       => 'bahan',
+                'id_cabang'   => $item->id_cabang,
+                'nama_cabang' => $item->nama_cabang,
+                'nama_item'   => $item->nama_bahan,
+                'jumlah_fmt'  => StokBahan::formatAngka($item->jumlah_stok),
+                'minimum_fmt' => StokBahan::formatAngka($item->stok_minimum),
+                'satuan'      => $item->satuan,
+                'url'         => route('stok.index', ['cabang' => $item->id_cabang]),
+            ]);
+
+        $cupKritis = DB::table('stok_cup')
+            ->join('jenis_cup', 'jenis_cup.id_cup', '=', 'stok_cup.id_cup')
+            ->join('cabang', 'cabang.id_cabang', '=', 'stok_cup.id_cabang')
+            ->whereColumn('stok_cup.jumlah_stok', '<=', 'stok_cup.stok_minimum')
+            ->when($idCabang, fn ($q) => $q->where('stok_cup.id_cabang', $idCabang))
+            ->orderBy('cabang.nama_cabang')
+            ->orderBy('jenis_cup.nama_cup')
+            ->get([
+                'stok_cup.id_cabang',
+                'cabang.nama_cabang',
+                'jenis_cup.nama_cup',
+                'jenis_cup.volume_ml',
+                'stok_cup.jumlah_stok',
+                'stok_cup.stok_minimum',
+            ])
+            ->map(function ($item) {
+                $namaCup = $item->volume_ml > 0
+                    ? "{$item->nama_cup} ({$item->volume_ml} ml)"
+                    : $item->nama_cup;
+
+                return (object) [
+                    'jenis'       => 'cup',
+                    'id_cabang'   => $item->id_cabang,
+                    'nama_cabang' => $item->nama_cabang,
+                    'nama_item'   => "Cup {$namaCup}",
+                    'jumlah_fmt'  => StokBahan::formatAngka($item->jumlah_stok),
+                    'minimum_fmt' => StokBahan::formatAngka($item->stok_minimum),
+                    'satuan'      => 'cup',
+                    'url'         => route('stok-cup.index'),
+                ];
+            });
+
+        return $bahanKritis->concat($cupKritis)->values();
     }
 }
